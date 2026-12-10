@@ -1,3 +1,4 @@
+import argparse
 from concurrent import futures
 import logging
 import threading
@@ -13,8 +14,9 @@ logger = logging.getLogger(__name__)
 
 class InferenceServicer(inference_pb2_grpc.InferenceServiceServicer):
 
-    def __init__(self):
-        # Shared worker-level metric (safe across threads only when guarded by a lock)
+    def __init__(self, worker_id: str, token_delay_ms: int = 50):
+        self.worker_id = worker_id
+        self.token_delay_s = token_delay_ms / 1000.0
         self._lock = threading.Lock()
         self._inflight = 0
 
@@ -27,6 +29,15 @@ class InferenceServicer(inference_pb2_grpc.InferenceServiceServicer):
             return tokens[:max_tokens]
         return tokens
 
+    # Background health probe called periodically by the Go router
+    def HealthCheck(self, request, context):
+        with self._lock:
+            active_count = self._inflight
+        return inference_pb2.HealthResponse(
+            healthy=True,
+            inflight_requests=active_count,
+        )
+
     def Generate(self, request, context):
         start_time = time.perf_counter()
         tokens = self.generate_mock_tokens(request.max_tokens)
@@ -37,18 +48,18 @@ class InferenceServicer(inference_pb2_grpc.InferenceServiceServicer):
             active_count = self._inflight
 
         logger.info(
-            "Starting request_id=%s model=%s inflight=%d",
-            request.request_id, request.model, active_count,
+            "[%s] Starting request_id=%s model=%s inflight=%d",
+            self.worker_id, request.request_id, request.model, active_count,
         )
 
         completed = False
         try:
             for i, token in enumerate(tokens):
                 if not context.is_active():
-                    logger.info("Client disconnected (request_id=%s); stopping stream.", request.request_id)
+                    logger.info("[%s] Client disconnected (request_id=%s); stopping.", self.worker_id, request.request_id)
                     return
 
-                time.sleep(0.05)
+                time.sleep(self.token_delay_s)
 
                 worker_ttft_ms = int((time.perf_counter() - start_time) * 1000) if i == 0 else 0
                 is_final = (i == total_tokens - 1)
@@ -62,35 +73,40 @@ class InferenceServicer(inference_pb2_grpc.InferenceServiceServicer):
 
             completed = True
         finally:
-            # Guaranteed to run on normal finish, error, OR client cancel (GeneratorExit)
             with self._lock:
                 self._inflight -= 1
                 remaining = self._inflight
 
             status = "completed" if completed else "cancelled/aborted"
             logger.info(
-                "Finished request_id=%s status=%s inflight=%d",
-                request.request_id, status, remaining,
+                "[%s] Finished request_id=%s status=%s inflight=%d",
+                self.worker_id, request.request_id, status, remaining,
             )
 
 
-def serve():
+def serve(port: int, delay_ms: int):
+    worker_id = f"worker-{port}"
     server = grpc.server(futures.ThreadPoolExecutor(max_workers=10))
     inference_pb2_grpc.add_InferenceServiceServicer_to_server(
-        InferenceServicer(), server
+        InferenceServicer(worker_id=worker_id, token_delay_ms=delay_ms),
+        server,
     )
 
-    port = "[::]:50051"
-    server.add_insecure_port(port)
+    address = f"[::]:{port}"
+    server.add_insecure_port(address)
     server.start()
-    logger.info("gRPC server started and listening on %s", port)
+    logger.info("[%s] gRPC server listening on %s (delay=%dms)", worker_id, address, delay_ms)
 
     try:
         server.wait_for_termination()
     except KeyboardInterrupt:
-        logger.info("Shutting down server...")
+        logger.info("[%s] Shutting down server...", worker_id)
         server.stop(grace=5)
 
 
 if __name__ == "__main__":
-    serve()
+    parser = argparse.ArgumentParser(description="Mock/LLM gRPC Inference Worker")
+    parser.add_argument("--port", type=int, default=50051, help="Port to listen on")
+    parser.add_argument("--delay-ms", type=int, default=50, help="Simulated per-token delay in ms")
+    args = parser.parse_args()
+    serve(port=args.port, delay_ms=args.delay_ms)

@@ -1,129 +1,158 @@
-package main // Executable Go programs always use package main
+package main
 
 import (
-	"context"       // Carries deadlines and cancellation signals across calls
-	"encoding/json" // Decodes incoming HTTP JSON bodies into Go structs
+	"context"
+	"encoding/json"
 	"fmt"
-	"io"       // Provides io.EOF to detect clean end-of-stream
-	"log"      // Timestamped server logging
-	"net/http" // Go's built-in production-grade HTTP server
-	"time"     // Monotonic durations (time.Since) and timeouts
+	"io"
+	"log"
+	"net/http"
+	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
-	// Your compiled Protobuf/gRPC package (aliased as `pb` for brevity)
 	pb "github.com/adetuire/inference-mesh/gateway/gen/inferencev1"
 )
 
-// Gateway holds shared dependencies. A gRPC client in Go is safe for
-// concurrent use across thousands of goroutines (no lock needed).
 type Gateway struct {
-	client pb.InferenceServiceClient
+	router *Router
 }
 
-// GenerateRequest maps incoming JSON keys to exported (capitalized) Go fields.
 type GenerateRequest struct {
 	Model     string `json:"model"`
 	Prompt    string `json:"prompt"`
 	MaxTokens int32  `json:"max_tokens"`
 }
 
-// (g *Gateway) attaches this method to Gateway (like `self` in Python).
-// Go automatically spawns a separate goroutine for every incoming HTTP request.
 func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	defer r.Body.Close() // `defer` guarantees cleanup runs when this function exits
+	defer r.Body.Close()
 
-	// 1. Decode incoming JSON body into a local variable (thread-safe per request)
 	var body GenerateRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		http.Error(w, "Invalid JSON body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
 
-	// Type assertion: check whether w implements http.Flusher so we can push SSE chunks live
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
 		return
 	}
 
-	// 2. Context propagation + timeout:
-	// Wrapping r.Context() means if curl disconnects OR 30s passes, ctx cancels automatically.
 	startTime := time.Now()
 	requestID := fmt.Sprintf("req-%d", startTime.UnixNano())
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel() // Always cancel derived contexts to avoid timer/goroutine leaks
+	defer cancel()
 
-	// 3. Open the gRPC server-streaming call to the Python worker
-	stream, err := g.client.Generate(ctx, &pb.GenerateRequest{
-		RequestId: requestID,
-		Model:     body.Model,
-		Prompt:    body.Prompt,
-		MaxTokens: body.MaxTokens,
-	})
-	if err != nil {
-		http.Error(w, "Failed to start gRPC stream: "+err.Error(), http.StatusBadGateway)
-		return
+	exclude := make(map[string]bool)
+	var worker *Worker
+	var stream pb.InferenceService_GenerateClient
+	var firstChunk *pb.ChunkMessage // Matches message ChunkMessage in .proto
+
+	// --- Phase 1: Pre-first-token failover loop (safe to retry silently) ---
+	for {
+		// Stop retrying if the client disconnected OR the 30s timeout expired
+		if ctx.Err() != nil {
+			return
+		}
+
+		worker = g.router.Pick(exclude)
+		if worker == nil {
+			http.Error(w, "No healthy inference workers available", http.StatusServiceUnavailable)
+			return
+		}
+
+		var err error
+		stream, err = worker.Client.Generate(ctx, &pb.GenerateRequest{
+			RequestId: requestID,
+			Model:     body.Model,
+			Prompt:    body.Prompt,
+			MaxTokens: body.MaxTokens,
+		})
+		if err != nil {
+			g.router.Release(worker)
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("[%s][Failover] Worker %s failed to open stream (%v), retrying...", requestID, worker.Addr, err)
+			worker.Healthy.Store(false)
+			exclude[worker.Addr] = true
+			continue
+		}
+
+		// Wait for token #1 before committing SSE headers so we can still failover or return 503
+		firstChunk, err = stream.Recv()
+		if err != nil {
+			g.router.Release(worker)
+			if ctx.Err() != nil {
+				return
+			}
+			log.Printf("[%s][Failover] Worker %s failed before token #1 (%v), retrying...", requestID, worker.Addr, err)
+			worker.Healthy.Store(false)
+			exclude[worker.Addr] = true
+			continue
+		}
+
+		// Token #1 succeeded—commit to this worker and guarantee Release() on exit
+		defer g.router.Release(worker)
+		break
 	}
 
-	// 4. Set Server-Sent Events (SSE) headers before writing any response bytes
+	// --- Phase 2: Commit SSE headers & flush token #1 ---
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	// 5. Read tokens from Python over gRPC and flush each one immediately over HTTP
-	firstChunk := true
+	ttftMs := time.Since(startTime).Milliseconds()
+	log.Printf(
+		"[%s] Routed to %s | End-to-end TTFT: %dms (Python reported: %dms)",
+		requestID, worker.Addr, ttftMs, firstChunk.WorkerTtftMs,
+	)
+
+	fmt.Fprintf(w, "data: %s\n\n", firstChunk.Token)
+	flusher.Flush()
+
+	// --- Phase 3: Stream remaining tokens (never silently retry mid-stream) ---
 	for {
 		chunk, err := stream.Recv()
 		if err == io.EOF {
-			break // Normal end of stream
+			break
 		}
 		if err != nil {
-			// Fires on client disconnect (Ctrl+C), 30s timeout, or Python worker crash
-			log.Printf("[%s] Stream ended with error: %v", requestID, err)
+			// If the client didn't cancel, the worker itself failed—mark it unhealthy immediately
+			if ctx.Err() == nil {
+				worker.Healthy.Store(false)
+			}
+			log.Printf("[%s][%s] Mid-stream error (no retry): %v", requestID, worker.Addr, err)
 			return
 		}
 
-		// Measure end-to-end TTFT on this machine (no cross-machine clock skew)
-		if firstChunk {
-			ttftMs := time.Since(startTime).Milliseconds()
-			log.Printf(
-				"[%s] End-to-end TTFT: %dms (Python worker reported: %dms)",
-				requestID, ttftMs, chunk.WorkerTtftMs,
-			)
-			firstChunk = false
-		}
-
-		// SSE wire format requires `data: <payload>\n\n`; Flush forces immediate TCP send
 		fmt.Fprintf(w, "data: %s\n\n", chunk.Token)
 		flusher.Flush()
 	}
 }
 
 func main() {
-	// Open one persistent HTTP/2 channel to the Python worker (multiplexes all RPCs)
-	conn, err := grpc.NewClient(
-		"localhost:50051",
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-	)
+	appCtx, appCancel := context.WithCancel(context.Background())
+	defer appCancel()
+
+	workerAddrs := []string{"localhost:50051", "localhost:50052"}
+
+	router, err := NewRouter(workerAddrs)
 	if err != nil {
-		log.Fatalf("Failed to create gRPC client: %v", err)
+		log.Fatalf("Failed to initialize router: %v", err)
 	}
-	defer conn.Close()
+	defer router.Close()
 
-	gateway := &Gateway{
-		client: pb.NewInferenceServiceClient(conn),
-	}
+	// Poll worker HealthCheck() in the background every 3 seconds
+	go router.StartHealthChecks(appCtx, 3*time.Second)
 
-	// Register the HTTP route and start listening on port 8080
+	gateway := &Gateway{router: router}
 	http.HandleFunc("/generate", gateway.handleGenerate)
 
-	log.Println("Go gateway listening on :8080")
+	log.Printf("Go gateway listening on :8080 (workers: %v)", workerAddrs)
 	if err := http.ListenAndServe(":8080", nil); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
 	}

@@ -21,74 +21,6 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
-type ChunkMessage struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
-	IsFinal       bool                   `protobuf:"varint,3,opt,name=is_final,json=isFinal,proto3" json:"is_final,omitempty"`
-	WorkerTtftMs  int64                  `protobuf:"varint,4,opt,name=worker_ttft_ms,json=workerTtftMs,proto3" json:"worker_ttft_ms,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ChunkMessage) Reset() {
-	*x = ChunkMessage{}
-	mi := &file_inference_proto_msgTypes[0]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ChunkMessage) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ChunkMessage) ProtoMessage() {}
-
-func (x *ChunkMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_inference_proto_msgTypes[0]
-	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
-	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ChunkMessage.ProtoReflect.Descriptor instead.
-func (*ChunkMessage) Descriptor() ([]byte, []int) {
-	return file_inference_proto_rawDescGZIP(), []int{0}
-}
-
-func (x *ChunkMessage) GetRequestId() string {
-	if x != nil {
-		return x.RequestId
-	}
-	return ""
-}
-
-func (x *ChunkMessage) GetToken() string {
-	if x != nil {
-		return x.Token
-	}
-	return ""
-}
-
-func (x *ChunkMessage) GetIsFinal() bool {
-	if x != nil {
-		return x.IsFinal
-	}
-	return false
-}
-
-func (x *ChunkMessage) GetWorkerTtftMs() int64 {
-	if x != nil {
-		return x.WorkerTtftMs
-	}
-	return 0
-}
-
 type GenerateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -101,7 +33,7 @@ type GenerateRequest struct {
 
 func (x *GenerateRequest) Reset() {
 	*x = GenerateRequest{}
-	mi := &file_inference_proto_msgTypes[1]
+	mi := &file_inference_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -113,7 +45,7 @@ func (x *GenerateRequest) String() string {
 func (*GenerateRequest) ProtoMessage() {}
 
 func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_inference_proto_msgTypes[1]
+	mi := &file_inference_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -126,7 +58,7 @@ func (x *GenerateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GenerateRequest.ProtoReflect.Descriptor instead.
 func (*GenerateRequest) Descriptor() ([]byte, []int) {
-	return file_inference_proto_rawDescGZIP(), []int{1}
+	return file_inference_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *GenerateRequest) GetRequestId() string {
@@ -157,26 +89,187 @@ func (x *GenerateRequest) GetMaxTokens() int32 {
 	return 0
 }
 
+type ChunkMessage struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Token         string                 `protobuf:"bytes,2,opt,name=token,proto3" json:"token,omitempty"`
+	IsFinal       bool                   `protobuf:"varint,3,opt,name=is_final,json=isFinal,proto3" json:"is_final,omitempty"`
+	WorkerTtftMs  int64                  `protobuf:"varint,4,opt,name=worker_ttft_ms,json=workerTtftMs,proto3" json:"worker_ttft_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChunkMessage) Reset() {
+	*x = ChunkMessage{}
+	mi := &file_inference_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChunkMessage) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChunkMessage) ProtoMessage() {}
+
+func (x *ChunkMessage) ProtoReflect() protoreflect.Message {
+	mi := &file_inference_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChunkMessage.ProtoReflect.Descriptor instead.
+func (*ChunkMessage) Descriptor() ([]byte, []int) {
+	return file_inference_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ChunkMessage) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ChunkMessage) GetToken() string {
+	if x != nil {
+		return x.Token
+	}
+	return ""
+}
+
+func (x *ChunkMessage) GetIsFinal() bool {
+	if x != nil {
+		return x.IsFinal
+	}
+	return false
+}
+
+func (x *ChunkMessage) GetWorkerTtftMs() int64 {
+	if x != nil {
+		return x.WorkerTtftMs
+	}
+	return 0
+}
+
+type HealthRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HealthRequest) Reset() {
+	*x = HealthRequest{}
+	mi := &file_inference_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HealthRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HealthRequest) ProtoMessage() {}
+
+func (x *HealthRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_inference_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
+func (*HealthRequest) Descriptor() ([]byte, []int) {
+	return file_inference_proto_rawDescGZIP(), []int{2}
+}
+
+type HealthResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Healthy          bool                   `protobuf:"varint,1,opt,name=healthy,proto3" json:"healthy,omitempty"`
+	InflightRequests int32                  `protobuf:"varint,2,opt,name=inflight_requests,json=inflightRequests,proto3" json:"inflight_requests,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *HealthResponse) Reset() {
+	*x = HealthResponse{}
+	mi := &file_inference_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HealthResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HealthResponse) ProtoMessage() {}
+
+func (x *HealthResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_inference_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
+func (*HealthResponse) Descriptor() ([]byte, []int) {
+	return file_inference_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *HealthResponse) GetHealthy() bool {
+	if x != nil {
+		return x.Healthy
+	}
+	return false
+}
+
+func (x *HealthResponse) GetInflightRequests() int32 {
+	if x != nil {
+		return x.InflightRequests
+	}
+	return 0
+}
+
 var File_inference_proto protoreflect.FileDescriptor
 
 const file_inference_proto_rawDesc = "" +
 	"\n" +
-	"\x0finference.proto\x12\finference.v1\"\x84\x01\n" +
-	"\fChunkMessage\x12\x1d\n" +
-	"\n" +
-	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
-	"\x05token\x18\x02 \x01(\tR\x05token\x12\x19\n" +
-	"\bis_final\x18\x03 \x01(\bR\aisFinal\x12$\n" +
-	"\x0eworker_ttft_ms\x18\x04 \x01(\x03R\fworkerTtftMs\"}\n" +
+	"\x0finference.proto\x12\finference.v1\"}\n" +
 	"\x0fGenerateRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
 	"\x05model\x18\x02 \x01(\tR\x05model\x12\x16\n" +
 	"\x06prompt\x18\x03 \x01(\tR\x06prompt\x12\x1d\n" +
 	"\n" +
-	"max_tokens\x18\x04 \x01(\x05R\tmaxTokens2[\n" +
+	"max_tokens\x18\x04 \x01(\x05R\tmaxTokens\"\x84\x01\n" +
+	"\fChunkMessage\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x14\n" +
+	"\x05token\x18\x02 \x01(\tR\x05token\x12\x19\n" +
+	"\bis_final\x18\x03 \x01(\bR\aisFinal\x12$\n" +
+	"\x0eworker_ttft_ms\x18\x04 \x01(\x03R\fworkerTtftMs\"\x0f\n" +
+	"\rHealthRequest\"W\n" +
+	"\x0eHealthResponse\x12\x18\n" +
+	"\ahealthy\x18\x01 \x01(\bR\ahealthy\x12+\n" +
+	"\x11inflight_requests\x18\x02 \x01(\x05R\x10inflightRequests2\xa5\x01\n" +
 	"\x10InferenceService\x12G\n" +
-	"\bGenerate\x12\x1d.inference.v1.GenerateRequest\x1a\x1a.inference.v1.ChunkMessage0\x01BHZFgithub.com/adetuire/inference-mesh/gateway/gen/inferencev1;inferencev1b\x06proto3"
+	"\bGenerate\x12\x1d.inference.v1.GenerateRequest\x1a\x1a.inference.v1.ChunkMessage0\x01\x12H\n" +
+	"\vHealthCheck\x12\x1b.inference.v1.HealthRequest\x1a\x1c.inference.v1.HealthResponseBHZFgithub.com/adetuire/inference-mesh/gateway/gen/inferencev1;inferencev1b\x06proto3"
 
 var (
 	file_inference_proto_rawDescOnce sync.Once
@@ -190,16 +283,20 @@ func file_inference_proto_rawDescGZIP() []byte {
 	return file_inference_proto_rawDescData
 }
 
-var file_inference_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
+var file_inference_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
 var file_inference_proto_goTypes = []any{
-	(*ChunkMessage)(nil),    // 0: inference.v1.ChunkMessage
-	(*GenerateRequest)(nil), // 1: inference.v1.GenerateRequest
+	(*GenerateRequest)(nil), // 0: inference.v1.GenerateRequest
+	(*ChunkMessage)(nil),    // 1: inference.v1.ChunkMessage
+	(*HealthRequest)(nil),   // 2: inference.v1.HealthRequest
+	(*HealthResponse)(nil),  // 3: inference.v1.HealthResponse
 }
 var file_inference_proto_depIdxs = []int32{
-	1, // 0: inference.v1.InferenceService.Generate:input_type -> inference.v1.GenerateRequest
-	0, // 1: inference.v1.InferenceService.Generate:output_type -> inference.v1.ChunkMessage
-	1, // [1:2] is the sub-list for method output_type
-	0, // [0:1] is the sub-list for method input_type
+	0, // 0: inference.v1.InferenceService.Generate:input_type -> inference.v1.GenerateRequest
+	2, // 1: inference.v1.InferenceService.HealthCheck:input_type -> inference.v1.HealthRequest
+	1, // 2: inference.v1.InferenceService.Generate:output_type -> inference.v1.ChunkMessage
+	3, // 3: inference.v1.InferenceService.HealthCheck:output_type -> inference.v1.HealthResponse
+	2, // [2:4] is the sub-list for method output_type
+	0, // [0:2] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -216,7 +313,7 @@ func file_inference_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_inference_proto_rawDesc), len(file_inference_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   2,
+			NumMessages:   4,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

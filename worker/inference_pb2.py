@@ -24,17 +24,22 @@ _sym_db = _symbol_database.Default()
 
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0finference.proto\x12\x0cinference.v1\"[\n\x0c\x43hunkMessage\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\r\n\x05token\x18\x02 \x01(\t\x12\x10\n\x08is_final\x18\x03 \x01(\x08\x12\x16\n\x0eworker_ttft_ms\x18\x04 \x01(\x03\"X\n\x0fGenerateRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\r\n\x05model\x18\x02 \x01(\t\x12\x0e\n\x06prompt\x18\x03 \x01(\t\x12\x12\n\nmax_tokens\x18\x04 \x01(\x05\x32[\n\x10InferenceService\x12G\n\x08Generate\x12\x1d.inference.v1.GenerateRequest\x1a\x1a.inference.v1.ChunkMessage0\x01\x62\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0finference.proto\x12\x0cinference.v1\"X\n\x0fGenerateRequest\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\r\n\x05model\x18\x02 \x01(\t\x12\x0e\n\x06prompt\x18\x03 \x01(\t\x12\x12\n\nmax_tokens\x18\x04 \x01(\x05\"[\n\x0c\x43hunkMessage\x12\x12\n\nrequest_id\x18\x01 \x01(\t\x12\r\n\x05token\x18\x02 \x01(\t\x12\x10\n\x08is_final\x18\x03 \x01(\x08\x12\x16\n\x0eworker_ttft_ms\x18\x04 \x01(\x03\"\x0f\n\rHealthRequest\"<\n\x0eHealthResponse\x12\x0f\n\x07healthy\x18\x01 \x01(\x08\x12\x19\n\x11inflight_requests\x18\x02 \x01(\x05\x32\xa5\x01\n\x10InferenceService\x12G\n\x08Generate\x12\x1d.inference.v1.GenerateRequest\x1a\x1a.inference.v1.ChunkMessage0\x01\x12H\n\x0bHealthCheck\x12\x1b.inference.v1.HealthRequest\x1a\x1c.inference.v1.HealthResponseBHZFgithub.com/adetuire/inference-mesh/gateway/gen/inferencev1;inferencev1b\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
 _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'inference_pb2', _globals)
 if not _descriptor._USE_C_DESCRIPTORS:
-  DESCRIPTOR._loaded_options = None
-  _globals['_CHUNKMESSAGE']._serialized_start=33
-  _globals['_CHUNKMESSAGE']._serialized_end=124
-  _globals['_GENERATEREQUEST']._serialized_start=126
-  _globals['_GENERATEREQUEST']._serialized_end=214
-  _globals['_INFERENCESERVICE']._serialized_start=216
-  _globals['_INFERENCESERVICE']._serialized_end=307
+  _globals['DESCRIPTOR']._loaded_options = None
+  _globals['DESCRIPTOR']._serialized_options = b'ZFgithub.com/adetuire/inference-mesh/gateway/gen/inferencev1;inferencev1'
+  _globals['_GENERATEREQUEST']._serialized_start=33
+  _globals['_GENERATEREQUEST']._serialized_end=121
+  _globals['_CHUNKMESSAGE']._serialized_start=123
+  _globals['_CHUNKMESSAGE']._serialized_end=214
+  _globals['_HEALTHREQUEST']._serialized_start=216
+  _globals['_HEALTHREQUEST']._serialized_end=231
+  _globals['_HEALTHRESPONSE']._serialized_start=233
+  _globals['_HEALTHRESPONSE']._serialized_end=293
+  _globals['_INFERENCESERVICE']._serialized_start=296
+  _globals['_INFERENCESERVICE']._serialized_end=461
 # @@protoc_insertion_point(module_scope)
