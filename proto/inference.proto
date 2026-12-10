@@ -1,5 +1,6 @@
 syntax = "proto3";
 package inference.v1;
+option go_package = "github.com/adetuire/inference-mesh/gateway/gen/inferencev1;inferencev1";
 service InferenceService { 
     rpc Generate(GenerateRequest) returns (stream ChunkMessage);
 }
