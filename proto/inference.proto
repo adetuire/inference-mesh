@@ -1,0 +1,17 @@
+syntax = "proto3";
+package inference.v1;
+service InferenceService { 
+    rpc Generate(GenerateRequest) returns (stream ChunkMessage);
+}
+message ChunkMessage {
+    string request_id = 1;
+    string token = 2;
+    bool is_final = 3;
+    int64 worker_ttft_ms =4;
+}
+message GenerateRequest{ 
+    string request_id = 1;
+    string model = 2;
+    string prompt = 3;
+    int32 max_tokens = 4;
+}
