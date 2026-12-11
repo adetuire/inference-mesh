@@ -61,53 +61,52 @@ Across 250 requests recorded on `/metrics`, average end-to-end TTFT was **106.4 
 
 ## Quick Start
 
-### 1. Start infrastructure (Redis, Redpanda, PostgreSQL, Prometheus, Grafana)
+### Option 1: Full stack in one command (Docker)
+
+Spins up all 9 services—Go gateway, 2 Python gRPC workers, Go Kafka consumer, Redis, Redpanda, PostgreSQL, Prometheus, and Grafana:
 
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
 
-### 2. Start two Python gRPC workers
-
-```bash
-cd worker
-source ../.venv/bin/activate
-python server.py --port 50051 --backend mock
-# In a second terminal:
-python server.py --port 50052 --backend mock
-```
-
-Pass `--backend mlx` on Apple Silicon to serve `mlx-community/Qwen2.5-0.5B-Instruct-4bit`.
-
-### 3. Start the Go telemetry consumer and gateway
-
-```bash
-# Terminal 3: Kafka -> PostgreSQL consumer
-cd consumer && go run .
-
-# Terminal 4: HTTP/SSE -> gRPC gateway
-cd gateway && go run .
-```
-
-### 4. Send a streaming request and check PostgreSQL
+Send a streaming request, verify the trace in PostgreSQL, and open the live Grafana dashboard at **http://localhost:3000** (no login required):
 
 ```bash
 curl -N -X POST http://localhost:8080/generate \
   -H "Content-Type: application/json" \
   -H "X-Tenant-ID: ire" \
-  -d '{"model":"mock-llama","prompt":"hello kafka","max_tokens":5}'
+  -d '{"model":"mock-llama","prompt":"hello docker","max_tokens":5}'
 
 docker exec -it inference-mesh-postgres-1 \
   psql -U inference -d inference_mesh \
   -c "SELECT request_id, tenant_id, worker_addr, status, end_to_end_ms, output_tokens FROM inference_traces ORDER BY created_at DESC LIMIT 5;"
 ```
 
-### 5. Run tests, load generator, and live dashboard
+To run the load generator or stop the stack:
+
+```bash
+go run bench/loadtest.go
+docker compose down
+```
+
+### Option 2: Run locally with Apple Silicon MLX
+
+Start only the backing stores (`docker compose up -d redis redpanda postgres`), then run two workers, the consumer, and the gateway locally:
+
+```bash
+# Workers (pass --backend mlx on Apple Silicon for Qwen2.5-0.5B-Instruct-4bit)
+cd worker && source ../.venv/bin/activate
+python server.py --port 50051 --backend mlx
+python server.py --port 50052 --backend mlx
+
+# Consumer & Gateway (in separate terminals)
+cd consumer && go run .
+cd gateway && go run .
+```
+
+### Run tests
 
 ```bash
 cd gateway && go test -race ./...
 cd ../worker && pytest
-cd ../bench && go run loadtest.go
 ```
-
-Open **http://localhost:3000** for the live Grafana dashboard (no login required).
