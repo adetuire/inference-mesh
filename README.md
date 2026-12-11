@@ -47,6 +47,8 @@ flowchart LR
 
 ## Measured Benchmarks (Apple M5 Pro)
 
+[docs/grafana-dashboard.png]
+
 | Test Scenario | Throughput | Status | TTFT (p50 / p95 / p99) | Total Latency (p50 / p95 / p99) |
 | :--- | :--- | :--- | :--- | :--- |
 | Steady-state (2 mock workers, 100 reqs, concurrency 20) | 73.6 req/s | 100 / 100 `200 OK` | 108ms / 118ms / 123ms | 264ms / 281ms / 282ms |
