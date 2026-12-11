@@ -11,7 +11,7 @@ flowchart LR
     Client["Client (HTTP / SSE)"] --> Gateway["Go Gateway (:8080)"]
 
     subgraph Control["Rate Limiting & Metrics"]
-        Redis["Redis (:6379)<br/>Atomic Lua Limiter"]
+        Redis["Redis (:6379) - Atomic Lua Limiter"]
         Prom["Prometheus (/metrics)"]
     end
 
@@ -19,53 +19,89 @@ flowchart LR
     Gateway -.->|"TTFT & Counters"| Prom
 
     subgraph Workers["Python gRPC Worker Pool"]
-        W1["Worker 1 (:50051)<br/>Mock / Apple MLX"]
-        W2["Worker 2 (:50052)<br/>Mock / Apple MLX"]
+        W1["Worker 1 (:50051) - Mock / Apple MLX"]
+        W2["Worker 2 (:50052) - Mock / Apple MLX"]
     end
 
-    Gateway -->|"gRPC Stream (Least-In-Flight)"| W1
+    Gateway -->|"gRPC Stream - Least-In-Flight"| W1
     Gateway -->|"gRPC Stream + HealthCheck"| W2
 
     subgraph Telemetry["Async Telemetry Pipeline"]
-        Kafka["Redpanda / Kafka (:19092)<br/>Topic: inference.traces"]
+        Kafka["Redpanda / Kafka (:19092) - inference.traces"]
         Consumer["Go Telemetry Consumer"]
-        PG["PostgreSQL 16 (:5432)<br/>Table: inference_traces"]
+        PG["PostgreSQL 16 (:5432) - inference_traces"]
     end
 
     Gateway -->|"Non-blocking Buffered Channel"| Kafka
     Kafka --> Consumer
-    Consumer -->|"Idempotent INSERT (ON CONFLICT DO NOTHING)"| PG
+    Consumer -->|"Idempotent INSERT"| PG
+```
 
-cat <<'EOF' > ~/Projects/inference-mesh/ARCHITECTURE.md
-# Architecture
+## How It Works
 
-Inference-Mesh splits request handling into four isolated layers so rate limiting, token streaming, and telemetry storage never block each other.
+- **Least-in-flight routing and failover (`gateway/router.go`):** Tracks active streams per worker with atomic counters, polls `HealthCheck` every 3 seconds, and retries on another healthy worker if a stream fails before the first token is sent.
+- **Per-tenant rate limiting (`gateway/ratelimit.go`):** Runs an atomic Lua script (`INCR`/`PEXPIRE`/`PTTL`) in Redis per `X-Tenant-ID`, falling back to an in-memory limiter if Redis is unavailable so traffic keeps flowing.
+- **Cross-language cancellation (`gateway/main.go`, `worker/server.py`):** Closing an HTTP/SSE connection cancels the Go `context.Context`, which aborts the gRPC stream and triggers a `try / finally` cleanup in Python so in-flight counts stay accurate.
+- **Async telemetry (`gateway/telemetry.go`, `consumer/main.go`):** Completed requests are pushed onto a non-blocking buffered channel so Kafka latency never sits on the token-streaming path. A standalone Go consumer reads from `inference.traces` and writes idempotently to PostgreSQL (`ON CONFLICT (request_id) DO NOTHING`).
+- **Pluggable Python backends (`worker/backends.py`):** Ships with a deterministic `MockBackend` for fast CI tests and an `MLXBackend` running 4-bit quantized `mlx-community/Qwen2.5-0.5B-Instruct-4bit` on Apple Silicon.
 
-## Request Lifecycle
+## Measured Benchmarks (Apple M5 Pro)
 
-1. **Ingress & Rate Limiting (`gateway/main.go`, `gateway/ratelimit.go`):**
-   - Clients send `POST /generate` with an `X-Tenant-ID` header and open a Server-Sent Events (SSE) stream.
-   - Before touching a worker, the gateway runs an atomic Redis Lua script (`INCR` / `PEXPIRE` / `PTTL`) keyed by tenant. Requests over the window limit get `429 Too Many Requests` with a `Retry-After` header.
-   - If Redis is unreachable, the gateway fails open to a local `MemoryLimiter` instead of dropping all traffic.
+| Test Scenario | Throughput | Status | TTFT (p50 / p95 / p99) | Total Latency (p50 / p95 / p99) |
+| :--- | :--- | :--- | :--- | :--- |
+| Steady-state (2 mock workers, 100 reqs, concurrency 20) | 73.6 req/s | 100 / 100 `200 OK` | 108ms / 118ms / 123ms | 264ms / 281ms / 282ms |
+| Graceful drain chaos (`Ctrl+C` Worker 1 mid-run, 150 reqs) | 70.5 req/s | 150 / 150 `200 OK` (0 dropped) | 107ms / 114ms / 114ms | 6 active streams drained cleanly |
+| Apple Silicon MLX (`Qwen2.5-0.5B-Instruct-4bit`) | Warm local GPU | Streaming SSE | 73ms warm (1,095ms cold compile) | <1ms warm gateway overhead |
 
-2. **Routing & Pre-First-Token Failover (`gateway/router.go`):**
-   - A background loop calls the gRPC `HealthCheck` RPC on each worker every 3 seconds and updates its health flag.
-   - Incoming requests pick the healthy worker with the lowest atomic in-flight count.
-   - If a worker fails before streaming the first token, the gateway automatically retries on the next healthy worker. Once the first token reaches the client, retries stop to avoid duplicating output.
+Across 250 requests captured on `/metrics`, average end-to-end TTFT was **106.4 ms** against **104.8 ms** worker-side TTFT—a **1.6 ms** mean overhead across Go routing, Redis rate limiting, and gRPC serialization.
 
-3. **Streaming & Cross-Language Cancellation (`proto/inference.proto`, `worker/server.py`, `worker/backends.py`):**
-   - The gateway opens a gRPC server-streaming `Generate` RPC to the selected Python worker.
-   - The worker uses a 1-token lookahead buffer to mark `is_final` accurately and guards its `_inflight` counter in a `try / finally` block.
-   - If the HTTP client disconnects mid-stream, Go cancels `context.Context`, gRPC aborts the stream, Python catches `GeneratorExit`, and the worker decrements `_inflight` immediately.
-   - Backends are swappable via `--backend mock` (deterministic CI testing) or `--backend mlx` (4-bit `mlx-community/Qwen2.5-0.5B-Instruct-4bit` on Apple Silicon).
+## Quick Start
 
-4. **Metrics & Async Telemetry (`gateway/metrics.go`, `gateway/telemetry.go`, `consumer/main.go`, `db/init.sql`):**
-   - The gateway records end-to-end TTFT, worker TTFT, request counts, and rate-limit rejections on `/metrics` for Prometheus.
-   - When a stream finishes (or errors/cancels), the gateway sends a JSON trace event into a non-blocking buffered Go channel (`select { case ch <- evt: default: drop }`). A background goroutine batches writes to Redpanda (Kafka) on topic `inference.traces`. If Kafka stalls, token streaming is unaffected and `inference_telemetry_dropped_total` increments.
-   - A separate Go consumer (`consumer/main.go`) reads from `inference.traces` and inserts rows into PostgreSQL 16 (`inference_traces`) using `ON CONFLICT (request_id) DO NOTHING`, making retries safe against duplicate writes.
+### 1. Start infrastructure (Redis, Redpanda, PostgreSQL)
 
-## Key Trade-offs
+```bash
+docker compose up -d
+```
 
-- **Fail-open rate limiting:** Prioritizes availability over strict global quotas during a Redis outage, falling back to per-instance memory limits.
-- **Pre-first-token failover only:** Retrying after partial tokens have been sent would corrupt the SSE stream for the client.
-- **Non-blocking telemetry channel:** Trades strict trace delivery during extreme broker outages for zero added tail latency on the inference hot path.
+### 2. Start two Python gRPC workers
+
+```bash
+cd worker
+source .venv/bin/activate
+python server.py --port 50051 --backend mock
+# In a second terminal:
+python server.py --port 50052 --backend mock
+```
+
+Pass `--backend mlx` on Apple Silicon to serve `mlx-community/Qwen2.5-0.5B-Instruct-4bit`.
+
+### 3. Start the Go telemetry consumer and gateway
+
+```bash
+# Terminal 3: Kafka -> PostgreSQL consumer
+cd consumer && go run .
+
+# Terminal 4: HTTP/SSE -> gRPC gateway
+cd gateway && go run .
+```
+
+### 4. Send a streaming request and verify the trace in PostgreSQL
+
+```bash
+curl -N -X POST http://localhost:8080/generate \
+  -H "Content-Type: application/json" \
+  -H "X-Tenant-ID: ire" \
+  -d '{"model":"mock-llama","prompt":"hello kafka","max_tokens":5}'
+
+docker exec -it inference-mesh-postgres-1 \
+  psql -U inference -d inference_mesh \
+  -c "SELECT request_id, tenant_id, worker_addr, status, end_to_end_ms, output_tokens FROM inference_traces ORDER BY created_at DESC LIMIT 5;"
+```
+
+### 5. Run tests and load generator
+
+```bash
+cd gateway && go test -race ./...
+cd ../worker && pytest
+cd ../bench && go run loadtest.go
+```
