@@ -1,6 +1,6 @@
 # Inference-Mesh
 
-[[https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml/badge.svg]](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml)
+[![CI](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml)
 
 Inference-Mesh is a Go HTTP/SSE-to-gRPC gateway and Python worker pool for streaming LLM inference. It handles per-tenant rate limiting in Redis, least-in-flight routing with pre-first-token failover, cross-language stream cancellation, Prometheus metrics, and asynchronous request tracing through Redpanda (Kafka) into PostgreSQL.
 
@@ -47,8 +47,6 @@ flowchart LR
 
 ## Measured Benchmarks (Apple M5 Pro)
 
-[docs/grafana-dashboard.png]
-
 | Test Scenario | Throughput | Status | TTFT (p50 / p95 / p99) | Total Latency (p50 / p95 / p99) |
 | :--- | :--- | :--- | :--- | :--- |
 | Steady-state (2 mock workers, 100 reqs, concurrency 20) | 73.6 req/s | 100 / 100 `200 OK` | 108ms / 118ms / 123ms | 264ms / 281ms / 282ms |
@@ -56,6 +54,11 @@ flowchart LR
 | Apple Silicon MLX (`Qwen2.5-0.5B-Instruct-4bit`) | Warm local GPU | Streaming SSE | 73ms warm (1,095ms cold compile) | <1ms warm gateway overhead |
 
 Across 250 requests captured on `/metrics`, average end-to-end TTFT was **106.4 ms** against **104.8 ms** worker-side TTFT—a **1.6 ms** mean overhead across Go routing, Redis rate limiting, and gRPC serialization.
+
+
+## Live Telemetry Dashboard
+
+![Grafana Live Telemetry](docs/grafana-dashboard.png)
 
 ## Quick Start
 
