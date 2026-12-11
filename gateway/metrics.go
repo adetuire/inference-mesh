@@ -30,6 +30,11 @@ var (
 		Name: "inference_redis_fallback_total",
 		Help: "Total rate-limit checks that failed open to the local memory limiter.",
 	})
+
+	metricTelemetryDropped = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "inference_telemetry_dropped_total",
+		Help: "Total trace events dropped because the async telemetry buffer was full or Kafka failed.",
+	})
 )
 
 func init() {
@@ -39,5 +44,6 @@ func init() {
 		metricRequests,
 		metricFailovers,
 		metricRedisFallback,
+		metricTelemetryDropped,
 	)
 }

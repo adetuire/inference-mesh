@@ -16,8 +16,9 @@ import (
 )
 
 type Gateway struct {
-	router  *Router
-	limiter RateLimiter
+	router    *Router
+	limiter   RateLimiter
+	telemetry *TelemetryPublisher
 }
 
 type GenerateRequest struct {
@@ -33,7 +34,6 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer r.Body.Close()
 
-	// Per-tenant rate limit check (reads X-Tenant-ID header, defaults to "anonymous")
 	tenantID := r.Header.Get("X-Tenant-ID")
 	if tenantID == "" {
 		tenantID = "anonymous"
@@ -135,8 +135,10 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 
 	fmt.Fprintf(w, "data: %s\n\n", firstChunk.Token)
 	flusher.Flush()
+	outputTokens := int32(1)
 
 	// --- Phase 3: Stream remaining tokens ---
+	finalStatus := "ok"
 	for {
 		chunk, err := stream.Recv()
 		if err == io.EOF {
@@ -146,17 +148,33 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if ctx.Err() == nil {
 				worker.Healthy.Store(false)
+				finalStatus = "worker_error"
 				metricRequests.WithLabelValues("worker_error").Inc()
 			} else {
+				finalStatus = "client_cancelled"
 				metricRequests.WithLabelValues("client_cancelled").Inc()
 			}
 			log.Printf("[%s][%s] Mid-stream error: %v", requestID, worker.Addr, err)
-			return
+			break
 		}
 
+		outputTokens++
 		fmt.Fprintf(w, "data: %s\n\n", chunk.Token)
 		flusher.Flush()
 	}
+
+	// Non-blocking async telemetry publish (adds 0ms to client stream)
+	g.telemetry.Publish(TraceEvent{
+		RequestID:      requestID,
+		TenantID:       tenantID,
+		Model:          body.Model,
+		WorkerAddr:     worker.Addr,
+		Status:         finalStatus,
+		EndToEndMs:     ttft.Milliseconds(),
+		WorkerTTFTMs:   firstChunk.WorkerTtftMs,
+		TotalLatencyMs: time.Since(startTime).Milliseconds(),
+		OutputTokens:   outputTokens,
+	})
 }
 
 func main() {
@@ -172,18 +190,25 @@ func main() {
 
 	go router.StartHealthChecks(appCtx, 3*time.Second)
 
-	// Redis rate limiter: 5 requests per 30 seconds per tenant (easy to test with curl!)
 	redisAddr := os.Getenv("REDIS_ADDR")
 	if redisAddr == "" {
 		redisAddr = "localhost:6379"
 	}
 	limiter := NewRedisLimiter(redisAddr, 5, 30*time.Second)
 
-	gateway := &Gateway{router: router, limiter: limiter}
-	http.HandleFunc("/generate", gateway.handleGenerate)
-	http.Handle("/metrics", promhttp.Handler()) // Prometheus scrape endpoint
+	kafkaBroker := os.Getenv("KAFKA_BROKER")
+	if kafkaBroker == "" {
+		kafkaBroker = "localhost:19092"
+	}
+	telemetry := NewTelemetryPublisher(kafkaBroker, "inference.traces", 1024)
+	defer telemetry.Close()
+	go telemetry.Start(appCtx)
 
-	log.Printf("Go gateway listening on :8080 (workers: %v, redis: %s)", workerAddrs, redisAddr)
+	gateway := &Gateway{router: router, limiter: limiter, telemetry: telemetry}
+	http.HandleFunc("/generate", gateway.handleGenerate)
+	http.Handle("/metrics", promhttp.Handler())
+
+	log.Printf("Go gateway listening on :8080 (workers: %v, redis: %s, kafka: %s)", workerAddrs, redisAddr, kafkaBroker)
 	if err := http.ListenAndServe(":8080", nil); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
 	}
