@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -182,6 +183,9 @@ func main() {
 	defer appCancel()
 
 	workerAddrs := []string{"localhost:50051", "localhost:50052"}
+	if envWorkers := os.Getenv("WORKER_ADDRS"); envWorkers != "" {
+		workerAddrs = strings.Split(envWorkers, ",")
+	}
 	router, err := NewRouter(workerAddrs)
 	if err != nil {
 		log.Fatalf("Failed to initialize router: %v", err)
