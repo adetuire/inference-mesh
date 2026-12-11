@@ -1,0 +1,51 @@
+{
+  "title": "Inference-Mesh Live Telemetry",
+  "uid": "inference-mesh-live",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "End-to-End TTFT Percentiles (p50 / p95 / p99)",
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "refId": "A", "legendFormat": "p50", "expr": "histogram_quantile(0.50, sum(rate(inference_ttft_seconds_bucket[1m])) by (le))" },
+        { "refId": "B", "legendFormat": "p95", "expr": "histogram_quantile(0.95, sum(rate(inference_ttft_seconds_bucket[1m])) by (le))" },
+        { "refId": "C", "legendFormat": "p99", "expr": "histogram_quantile(0.99, sum(rate(inference_ttft_seconds_bucket[1m])) by (le))" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "End-to-End vs. Worker TTFT (Avg)",
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 0 },
+      "fieldConfig": { "defaults": { "unit": "s" } },
+      "targets": [
+        { "refId": "A", "legendFormat": "End-to-End Avg", "expr": "sum(rate(inference_ttft_seconds_sum[1m])) / sum(rate(inference_ttft_seconds_count[1m]))" },
+        { "refId": "B", "legendFormat": "Worker Avg", "expr": "sum(rate(inference_worker_ttft_seconds_sum[1m])) / sum(rate(inference_worker_ttft_seconds_count[1m]))" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Request Throughput (req/s)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 9 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        { "refId": "A", "legendFormat": "Requests / sec", "expr": "sum(rate(inference_ttft_seconds_count[1m]))" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Dropped Kafka Telemetry Events",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 9 },
+      "targets": [
+        { "refId": "A", "legendFormat": "Dropped", "expr": "inference_telemetry_dropped_total" }
+      ]
+    }
+  ]
+}
