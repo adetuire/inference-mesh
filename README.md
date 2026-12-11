@@ -1,6 +1,6 @@
 # Inference-Mesh
 
-[[https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml/badge.svg]](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml)
+[![CI](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml/badge.svg)](https://github.com/adetuire/inference-mesh/actions/workflows/ci.yml)
 
 Inference-Mesh is a Go gateway and Python worker pool for streaming LLM responses. Clients send HTTP requests and receive tokens one by one over Server-Sent Events (SSE), while the gateway handles per-tenant rate limits in Redis, routes around dead workers over gRPC, exposes Prometheus metrics, and logs finished requests to PostgreSQL through Redpanda (Kafka).
 
@@ -57,7 +57,7 @@ Across 250 requests recorded on `/metrics`, average end-to-end TTFT was **106.4 
 
 ## Live Telemetry Dashboard
 
-[docs/grafana-dashboard.png]
+![Grafana Live Telemetry](docs/grafana-dashboard.png)
 
 ## Quick Start
 
