@@ -7,13 +7,17 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	pb "github.com/adetuire/inference-mesh/gateway/gen/inferencev1"
 )
 
 type Gateway struct {
-	router *Router
+	router  *Router
+	limiter RateLimiter
 }
 
 type GenerateRequest struct {
@@ -28,6 +32,18 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.Body.Close()
+
+	// Per-tenant rate limit check (reads X-Tenant-ID header, defaults to "anonymous")
+	tenantID := r.Header.Get("X-Tenant-ID")
+	if tenantID == "" {
+		tenantID = "anonymous"
+	}
+	if allowed, retryAfter := g.limiter.Allow(r.Context(), tenantID); !allowed {
+		metricRequests.WithLabelValues("rate_limited").Inc()
+		w.Header().Set("Retry-After", fmt.Sprintf("%d", max(1, int(retryAfter.Seconds()))))
+		http.Error(w, "Rate limit exceeded", http.StatusTooManyRequests)
+		return
+	}
 
 	var body GenerateRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -49,17 +65,18 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	exclude := make(map[string]bool)
 	var worker *Worker
 	var stream pb.InferenceService_GenerateClient
-	var firstChunk *pb.ChunkMessage // Matches message ChunkMessage in .proto
+	var firstChunk *pb.ChunkMessage
 
-	// --- Phase 1: Pre-first-token failover loop (safe to retry silently) ---
+	// --- Phase 1: Pre-first-token failover loop ---
 	for {
-		// Stop retrying if the client disconnected OR the 30s timeout expired
 		if ctx.Err() != nil {
+			metricRequests.WithLabelValues("client_cancelled").Inc()
 			return
 		}
 
 		worker = g.router.Pick(exclude)
 		if worker == nil {
+			metricRequests.WithLabelValues("no_workers").Inc()
 			http.Error(w, "No healthy inference workers available", http.StatusServiceUnavailable)
 			return
 		}
@@ -74,58 +91,66 @@ func (g *Gateway) handleGenerate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			g.router.Release(worker)
 			if ctx.Err() != nil {
+				metricRequests.WithLabelValues("client_cancelled").Inc()
 				return
 			}
+			metricFailovers.Inc()
 			log.Printf("[%s][Failover] Worker %s failed to open stream (%v), retrying...", requestID, worker.Addr, err)
 			worker.Healthy.Store(false)
 			exclude[worker.Addr] = true
 			continue
 		}
 
-		// Wait for token #1 before committing SSE headers so we can still failover or return 503
 		firstChunk, err = stream.Recv()
 		if err != nil {
 			g.router.Release(worker)
 			if ctx.Err() != nil {
+				metricRequests.WithLabelValues("client_cancelled").Inc()
 				return
 			}
+			metricFailovers.Inc()
 			log.Printf("[%s][Failover] Worker %s failed before token #1 (%v), retrying...", requestID, worker.Addr, err)
 			worker.Healthy.Store(false)
 			exclude[worker.Addr] = true
 			continue
 		}
 
-		// Token #1 succeeded—commit to this worker and guarantee Release() on exit
 		defer g.router.Release(worker)
 		break
 	}
 
-	// --- Phase 2: Commit SSE headers & flush token #1 ---
+	// --- Phase 2: Commit SSE headers & record TTFT metrics ---
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	ttftMs := time.Since(startTime).Milliseconds()
+	ttft := time.Since(startTime)
+	metricEndToEndTTFT.Observe(ttft.Seconds())
+	metricWorkerTTFT.Observe(float64(firstChunk.WorkerTtftMs) / 1000.0)
+
 	log.Printf(
-		"[%s] Routed to %s | End-to-end TTFT: %dms (Python reported: %dms)",
-		requestID, worker.Addr, ttftMs, firstChunk.WorkerTtftMs,
+		"[%s] tenant=%s worker=%s | End-to-end TTFT: %dms (Python: %dms)",
+		requestID, tenantID, worker.Addr, ttft.Milliseconds(), firstChunk.WorkerTtftMs,
 	)
 
 	fmt.Fprintf(w, "data: %s\n\n", firstChunk.Token)
 	flusher.Flush()
 
-	// --- Phase 3: Stream remaining tokens (never silently retry mid-stream) ---
+	// --- Phase 3: Stream remaining tokens ---
 	for {
 		chunk, err := stream.Recv()
 		if err == io.EOF {
+			metricRequests.WithLabelValues("ok").Inc()
 			break
 		}
 		if err != nil {
-			// If the client didn't cancel, the worker itself failed—mark it unhealthy immediately
 			if ctx.Err() == nil {
 				worker.Healthy.Store(false)
+				metricRequests.WithLabelValues("worker_error").Inc()
+			} else {
+				metricRequests.WithLabelValues("client_cancelled").Inc()
 			}
-			log.Printf("[%s][%s] Mid-stream error (no retry): %v", requestID, worker.Addr, err)
+			log.Printf("[%s][%s] Mid-stream error: %v", requestID, worker.Addr, err)
 			return
 		}
 
@@ -139,20 +164,26 @@ func main() {
 	defer appCancel()
 
 	workerAddrs := []string{"localhost:50051", "localhost:50052"}
-
 	router, err := NewRouter(workerAddrs)
 	if err != nil {
 		log.Fatalf("Failed to initialize router: %v", err)
 	}
 	defer router.Close()
 
-	// Poll worker HealthCheck() in the background every 3 seconds
 	go router.StartHealthChecks(appCtx, 3*time.Second)
 
-	gateway := &Gateway{router: router}
-	http.HandleFunc("/generate", gateway.handleGenerate)
+	// Redis rate limiter: 5 requests per 30 seconds per tenant (easy to test with curl!)
+	redisAddr := os.Getenv("REDIS_ADDR")
+	if redisAddr == "" {
+		redisAddr = "localhost:6379"
+	}
+	limiter := NewRedisLimiter(redisAddr, 5, 30*time.Second)
 
-	log.Printf("Go gateway listening on :8080 (workers: %v)", workerAddrs)
+	gateway := &Gateway{router: router, limiter: limiter}
+	http.HandleFunc("/generate", gateway.handleGenerate)
+	http.Handle("/metrics", promhttp.Handler()) // Prometheus scrape endpoint
+
+	log.Printf("Go gateway listening on :8080 (workers: %v, redis: %s)", workerAddrs, redisAddr)
 	if err := http.ListenAndServe(":8080", nil); err != nil {
 		log.Fatalf("HTTP server failed: %v", err)
 	}
